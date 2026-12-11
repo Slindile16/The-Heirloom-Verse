@@ -77,60 +77,45 @@ Browser -> Node.js storefront / API gateway -> PostgreSQL
 - Uses shared JSON event types, transacted JMS listener sessions and bounded message redelivery.
 - Includes process-local retry handling for pending order event publications.
 
-## Local development
+## Run locally
 
-### Prerequisites
-
-- Docker Desktop with Linux containers and Docker Compose v2 for Java services and ActiveMQ.
-- Node.js 22.13 or later and npm for the storefront.
-- A development PostgreSQL database with the expected application schema.
-- Java 17 and Maven if building services outside Docker.
-
-Clone the project:
+Install Docker Desktop with Linux containers and Docker Compose v2, then run:
 
 ```bash
 git clone https://github.com/Slindile16/The-Heirloom-Verse.git
 cd The-Heirloom-Verse
+docker compose up --build -d --wait --wait-timeout 300
 ```
 
-### Database configuration
+Open [http://localhost:3000](http://localhost:3000). The first build downloads images and Java/npm dependencies and can take several minutes. No Supabase account, external database or manual SQL setup is required for this local demo.
 
-The current storefront requires **both** `DATABASE_URL` and `DB_PASSWORD` in its server environment. The password is supplied separately and inserted into the connection URL by the database adapter.
+Compose starts PostgreSQL, creates the application schema on a new database volume, starts ActiveMQ and the Java services, then starts the storefront after its dependencies are healthy. The storefront image installs its locked npm dependencies and includes the database adapter.
 
-The adapter expects `app.users`, `app.auth_sessions`, `app.reviews` and `app.checkouts`. A fresh-database schema migration is not yet included in this repository, so a configured development database is currently a prerequisite. Do not point development at an unrelated production database.
+### Database and local data
 
-Keep database credentials server-side and out of browser code and Git.
+The local PostgreSQL service is reachable only inside the Compose network. Its development database/user are `heirloom`; Compose supplies the matching development password to the database and storefront. An optional `LOCAL_DB_PASSWORD` environment variable overrides the local-only default before the first startup. Use separate credentials for any hosted deployment.
 
-### Start the backend services
+The schema lives in [database/001_app_schema.sql](database/001_app_schema.sql) and defines the private `app.users`, `app.auth_sessions`, `app.reviews` and `app.checkouts` tables. PostgreSQL applies it automatically on the first startup of a new volume. It can be reapplied without deleting existing records; future schema changes need explicit migrations.
 
-From the repository root:
+Accounts, reviews and checkout records persist in the PostgreSQL volume across `docker compose down` and restart. Java order/inventory state remains in memory, so an older integrated order may no longer be available after Java services restart.
+
+### Stop and troubleshoot
 
 ```bash
-docker compose up --build -d --wait --wait-timeout 240 activemq product inventory order payment delivery notification
 docker compose ps
-```
-
-The committed Compose configuration binds published ports to `127.0.0.1`.
-
-### Start the storefront
-
-In a separate terminal, with the database variables configured in that shell:
-
-```bash
-cd storefront
-npm ci
-npm start
-```
-
-Open [http://localhost:3000](http://localhost:3000). Local startup defaults to integrated mode and uses the Java service addresses configured in `server.mjs`.
-
-**Current Docker storefront setup gap:** the committed storefront Dockerfile does not yet copy `postgres-db.mjs` or install the `pg` dependency, and Compose does not pass the required database variables. Run the storefront through Node as above while this packaging is being completed. The previous one-command full-stack startup is not currently a complete fresh-install path.
-
-Stop the backend containers from the repository root:
-
-```bash
+docker compose logs --tail=100 storefront postgres
 docker compose down
 ```
+
+`down` keeps database data. If port 3000 or a Java service port is already occupied, stop the conflicting local process before starting. Ensure Docker has enough memory for six Java services, ActiveMQ and PostgreSQL.
+
+For a **disposable demo reset only**, `docker compose down -v` deletes this Compose project's local volumes, including test accounts and reviews. The next startup creates a fresh schema. Do not use a volume reset to upgrade data you want to keep.
+
+### Develop the storefront outside Docker (optional)
+
+Node.js 22.13 or later is required. Install dependencies in `storefront/` with `npm ci`. The Node process needs server-side `DATABASE_URL` and `DB_PASSWORD` values for a database containing the application schema. The Compose database intentionally has no published host port; host-based development requires a separately reachable development PostgreSQL instance or an explicit local port override.
+
+The default local checkout path also needs the Java services. Database credentials must stay out of browser code and Git. The full Docker setup above is the recommended fresh-clone path.
 
 ## Checks and verification
 
@@ -147,7 +132,15 @@ mvn -B clean package
 docker compose config --quiet
 ```
 
-The [CI workflow](.github/workflows/ci.yml) runs these checks. Syntax and build checks do not establish end-to-end correctness; an automated behavioural test suite is not yet included.
+With the Docker stack healthy, run the behavioural smoke check:
+
+```bash
+docker compose exec -T storefront npm run smoke
+```
+
+It uses fictional test data to exercise registration, logout/login, reviews, checkout, duplicate-request protection, order history and asynchronous payment/delivery completion. Run it only against a development stack; it leaves a test account and order behind.
+
+The [CI workflow](.github/workflows/ci.yml) runs the syntax/build checks, starts a fresh stack, reapplies the schema to check repeatability and runs the smoke check. It then removes its disposable containers and volumes.
 
 For a manual demo check, use fictional details to register, browse products, add two different eligible designs, confirm the collection discount, submit a simulated order and revisit it under My Account. In integrated mode, also check the service and broker logs for workflow events.
 
@@ -155,7 +148,8 @@ For a manual demo check, use fictional details to register, browse products, add
 
 - Products, prices, reviews and example contact details are fictional. Use test details only; no real payments are processed.
 - Java order state and pending event retries are held in memory and do not provide durable recovery across service restarts.
-- Fresh-database migrations and the Docker storefront configuration still need to be completed.
-- Automated behavioural tests, screenshots, broader accessibility checks and production deployment hardening remain future work.
+- The bootstrap SQL creates a fresh database; future database changes need versioned upgrade migrations.
+- The smoke check covers the core integration path; broader behavioural coverage, screenshots, accessibility checks and production deployment hardening remain future work.
 
-See the [storefront folder](storefront/) for its implementation. Some older setup notes there predate the PostgreSQL integration; use the requirements in this README for the current server.
+See the [storefront guide](storefront/README.md) for its implementation and development commands.
+

@@ -1,45 +1,49 @@
 # The Heirloom Verse Storefront
 
-This folder contains the jewellery website, its product catalogue and the Node server that handles accounts, reviews, bags and simulated checkout.
+The jewellery website and its Node.js API gateway, with PostgreSQL-backed accounts, sessions, reviews and checkout records.
 
-## Run with the full system
+## Recommended: run the full local demo
 
-From the repository root:
+From the repository root, with Docker Desktop running in Linux-container mode:
 
-```powershell
-docker compose up --build -d --wait --wait-timeout 240
+```bash
+docker compose up --build -d --wait --wait-timeout 300
 ```
 
-Open [http://localhost:3000](http://localhost:3000).
+Open http://localhost:3000. Compose creates a local PostgreSQL database and its application tables automatically; no Supabase account or manual secrets file is required. The image installs the locked `pg` dependency and includes `postgres-db.mjs`.
 
-The full Docker setup is required for live stock, customer accounts, reviews, checkout, payment simulation and delivery tracking.
+To stop while retaining local database data:
 
-## Run the storefront only
+```bash
+docker compose down
+```
 
-Node 22.13 or later is required. The storefront has no external npm packages.
+See the [root README](../README.md#database-and-local-data) for persistence, troubleshooting and reset instructions.
 
-```powershell
+## Node development
+
+Node.js 22.13 or later and npm are required. The current server always needs PostgreSQL, including when serving the catalogue. With `DATABASE_URL` and `DB_PASSWORD` set for a reachable development database containing the [app schema](../database/001_app_schema.sql):
+
+```bash
 cd storefront
+npm ci
 npm start
 ```
 
-This is suitable for browsing the catalogue only. Checkout and live stock need the Java services running.
+Local checkout uses the Java services; the full Compose stack is the simplest setup. The bundled database has no host port by default, so running Node on the host requires a separately reachable database or a deliberate local Compose override. Keep database credentials server-side and out of Git.
 
-## Features
+## Checks
 
-- Jewellery catalogues for rings, earrings, necklaces, bracelets and coordinated sets.
-- Size, material, gemstone, category and price choices where available.
-- Customer registration, sign-in, sign-out and account order history.
-- Browser shopping bag and a simulated checkout.
-- A 20% collection offer when the bag contains two different eligible designs.
-- Visitor reviews and Help information.
+From the repository root:
 
-## Demo boundaries
-
-All products, customer details, reviews, contact details and payments are fictional. Do not enter real personal or payment information. The project is not a production store.
-
-## Check the code
-
-```powershell
-npm run check
+```bash
+npm --prefix storefront run check
+docker compose exec -T storefront npm run smoke
 ```
+
+`check` validates JavaScript syntax. `smoke` requires a healthy integrated stack at http://localhost:3000 (override with `SMOKE_BASE_URL`) and exercises account, review and checkout behaviour with fictional data. It leaves a demo account and order in the development database.
+
+## Deployment modes
+
+The hosted Vercel demo defaults to PostgreSQL-backed simulated orders. Local integrated mode uses the Java services and ActiveMQ. Both use fictional products and payments; never enter real personal or payment details. For architecture and limitations, see the [root README](../README.md).
+
