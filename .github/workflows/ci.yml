@@ -17,3 +17,15 @@ jobs:
         working-directory: storefront
       - run: mvn -B clean package
       - run: docker compose config --quiet
+      - name: Start a fresh integrated stack
+        run: docker compose -p heirloom-ci up --build -d --wait --wait-timeout 300
+      - name: Verify database bootstrap is repeatable
+        run: docker compose -p heirloom-ci exec -T postgres psql -U heirloom -d heirloom -v ON_ERROR_STOP=1 -f /docker-entrypoint-initdb.d/001_app_schema.sql
+      - name: Exercise accounts, reviews and checkout
+        run: docker compose -p heirloom-ci exec -T storefront npm run smoke
+      - name: Show service logs on failure
+        if: failure()
+        run: docker compose -p heirloom-ci logs --tail=100
+      - name: Stop disposable CI stack
+        if: always()
+        run: docker compose -p heirloom-ci down -v

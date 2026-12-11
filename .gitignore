@@ -10,6 +10,9 @@ target/
 .vscode/
 
 # Local verification output
+.env
+.env.*
+!.env.example
 *.log
 __pycache__/
 storefront/.sites-checkout/
